@@ -3,6 +3,10 @@ name: Validate Assets
 on:
   pull_request_target:
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   validate:
     runs-on: ubuntu-22.04
@@ -19,6 +23,17 @@ jobs:
           path: v2
           sha: ${{ github.event.pull_request.head.sha }}
 
+      - name: Check the Validator Result
+        env:
+          HAS_ISSUES: ${{ steps.validate.outputs.has_issues }}
+        run: |
+          set -euo pipefail
+
+          if [ "$HAS_ISSUES" != "true" ] && [ "$HAS_ISSUES" != "false" ]; then
+            echo "::error::The validator did not report a result (has_issues='$HAS_ISSUES')."
+            exit 1
+          fi
+
       - name: Find Comment
         uses: peter-evans/find-comment@v2
         id: fc
@@ -29,9 +44,15 @@ jobs:
 
       - name: Format Date
         run: |
-          echo "TIME=$(date -u +"%Y-%m-%d %H:%M:%S")" >> $GITHUB_ENV
+          set -euo pipefail
+
+          echo "TIME=$(date -u +"%Y-%m-%d %H:%M:%S")" >> "$GITHUB_ENV"
 
       - name: Create/Update Comment
+        id: comment
+        # Reporting the result must never hide it, the validation verdict is
+        # enforced by the "Fail Workflow" step below.
+        continue-on-error: true
         uses: peter-evans/create-or-update-comment@v3
         if: steps.validate.outputs.has_issues == 'true' || (steps.validate.outputs.has_issues == 'false' && steps.fc.outputs.comment-id != '')
         env:
@@ -54,5 +75,17 @@ jobs:
             Last run at `${{ env.TIME }} UTC` on commit ${{ github.sha }}
 
       - name: Fail Workflow
-        if: steps.validate.outputs.has_issues == 'true'
-        run: exit 1
+        if: always() && steps.validate.outputs.has_issues == 'true'
+        env:
+          COMMENT_OUTCOME: ${{ steps.comment.outcome }}
+          ISSUES_TABLE: ${{ steps.validate.outputs.issues_table }}
+        run: |
+          set -euo pipefail
+
+          if [ "$COMMENT_OUTCOME" = "failure" ]; then
+            echo "::warning::The validation results could not be posted as a comment."
+          fi
+
+          echo "$ISSUES_TABLE" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Validation issues were detected, see the job summary for details."
+          exit 1

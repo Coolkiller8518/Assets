@@ -19,6 +19,14 @@ on:
         required: true
         type: string
 
+permissions:
+  contents: write
+  pull-requests: write
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   update-base:
     runs-on: ubuntu-22.04
@@ -26,24 +34,83 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Validate Inputs
+        env:
+          REPOSITORY: ${{ github.event.inputs.repository }}
+          COMMIT: ${{ github.event.inputs.commit }}
+          BASE_PATH: ${{ github.event.inputs.path }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$REPOSITORY" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+            echo "::error::Invalid repository '$REPOSITORY', expected the format 'owner/name'."
+            exit 1
+          fi
+
+          if [[ ! "$COMMIT" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+            echo "::error::Invalid commit '$COMMIT', expected a hexadecimal SHA."
+            exit 1
+          fi
+
+          if [[ "$BASE_PATH" != *.json || "$BASE_PATH" = /* || "$BASE_PATH" == *".."* ]]; then
+            echo "::error::Invalid path '$BASE_PATH', expected a relative path to a JSON file."
+            exit 1
+          fi
+
       - name: Get the Base Strings
         working-directory: /tmp
+        env:
+          REPOSITORY: ${{ github.event.inputs.repository }}
+          COMMIT: ${{ github.event.inputs.commit }}
+          BASE_PATH: ${{ github.event.inputs.path }}
         run: |
-          git clone https://github.com/${{ github.event.inputs.repository }}.git --filter=blob:none --no-checkout --depth 1 --sparse --sparse mod
+          set -euo pipefail
+
+          git clone "https://github.com/$REPOSITORY.git" --filter=blob:none --no-checkout --depth 1 --sparse mod
           cd mod
-          git sparse-checkout set ${{ github.event.inputs.path }}
-          git checkout ${{ github.event.inputs.commit }}
+          git sparse-checkout set "$BASE_PATH"
+
+          if ! git fetch --depth 1 origin "$COMMIT"; then
+            echo "::error::Unable to fetch commit '$COMMIT' from '$REPOSITORY'."
+            exit 1
+          fi
+
+          git checkout "$COMMIT"
+
+          if [ ! -f "$BASE_PATH" ]; then
+            echo "::error::'$BASE_PATH' does not exist in '$REPOSITORY' at commit '$COMMIT'."
+            exit 1
+          fi
 
       - name: Overwrite the Base Strings
+        env:
+          BASE_PATH: ${{ github.event.inputs.path }}
         run: |
-          cp /tmp/mod/${{ github.event.inputs.path }} ./v2/lang/$(basename ${{ github.event.inputs.path }})
+          set -euo pipefail
+
+          src="/tmp/mod/$BASE_PATH"
+          destination="./v2/lang/$(basename "$BASE_PATH")"
+
+          if ! jq empty "$src"; then
+            echo "::error::'$src' is not valid JSON, refusing to overwrite '$destination'."
+            exit 1
+          fi
+
+          cp "$src" "$destination"
 
       - name: Format the Strings
+        env:
+          COMMIT: ${{ github.event.inputs.commit }}
         run: |
-          echo "COMMIT_SHORT=$(echo ${{ github.event.inputs.commit }} | cut -c1-7)" >> $GITHUB_ENV
-          echo "TIME=$(date -u +"%Y-%m-%d %H:%M:%S")" >> $GITHUB_ENV
+          set -euo pipefail
+
+          {
+            echo "COMMIT_SHORT=${COMMIT:0:7}"
+            echo "TIME=$(date -u +"%Y-%m-%d %H:%M:%S")"
+          } >> "$GITHUB_ENV"
 
       - name: Create a Pull Request
+        id: cpr
         uses: peter-evans/create-pull-request@v5
         with:
           title: Update Base Strings
@@ -57,3 +124,16 @@ jobs:
           branch: update-base-strings
           commit-message: "[auto] Update Base Strings"
           token: ${{ secrets.GH_BOT_TOKEN }}
+
+      - name: Report the Result
+        env:
+          PR_NUMBER: ${{ steps.cpr.outputs.pull-request-number }}
+          PR_URL: ${{ steps.cpr.outputs.pull-request-url }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "$PR_NUMBER" ]; then
+            echo "The base strings are already up to date, no pull request was created." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Pull request #$PR_NUMBER: $PR_URL" >> "$GITHUB_STEP_SUMMARY"
+          fi

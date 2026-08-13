@@ -8,6 +8,10 @@ on:
     paths:
       - v2/lang/en_us.json
 
+permissions:
+  contents: read
+  pull-requests: write
+
 jobs:
   prevent-base-changes:
     if: github.actor != 'figuramcbot' || !contains(github.event.pull_request.title, 'Update Base Strings')
@@ -15,7 +19,7 @@ jobs:
 
     steps:
       - name: Find Comment
-        uses: peter-evans/find-comment@v2
+        uses: peter-evans/find-comment@a54c31d7fa095754bfef525c0c8e5e5674c4b4b1 # v2.4.0
         id: fc
         with:
           issue-number: ${{ github.event.pull_request.number }}
@@ -24,7 +28,7 @@ jobs:
 
       - name: Create a Comment
         if: steps.fc.outputs.comment-id == ''
-        uses: peter-evans/create-or-update-comment@v1
+        uses: peter-evans/create-or-update-comment@a35cf36e5301d70b76f316e867e7788a55a31dae # v1.4.5
         with:
           issue-number: ${{ github.event.pull_request.number }}
           body: |

@@ -1,0 +1,15 @@
+name: UTC Timestamp
+description: Produces the current UTC time as "YYYY-MM-DD HH:MM:SS".
+
+outputs:
+  timestamp:
+    description: Current UTC time.
+    value: ${{ steps.format.outputs.timestamp }}
+
+runs:
+  using: composite
+  steps:
+    - name: Format Date
+      id: format
+      shell: bash
+      run: echo "timestamp=$(date -u +'%Y-%m-%d %H:%M:%S')" >> $GITHUB_OUTPUT

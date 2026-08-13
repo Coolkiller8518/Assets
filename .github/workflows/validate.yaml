@@ -12,6 +12,14 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
 
+      # Kept out of the workspace checkout above so the shared actions always
+      # come from the base branch and never from the pull request head.
+      - name: Checkout Shared Actions
+        uses: actions/checkout@v4
+        with:
+          path: .base
+          sparse-checkout: .github/actions
+
       - name: Validate
         id: validate
         uses: repository/figura-assets-validator@v1
@@ -19,21 +27,12 @@ jobs:
           path: v2
           sha: ${{ github.event.pull_request.head.sha }}
 
-      - name: Find Comment
-        uses: peter-evans/find-comment@v2
-        id: fc
-        with:
-          issue-number: ${{ github.event.pull_request.number }}
-          comment-author: ${{ secrets.GH_BOT_TOKEN && 'figuramcbot' || 'github-actions[bot]' }}
-          body-includes: <!-- assets-validate-result -->
-
       - name: Format Date
-        run: |
-          echo "TIME=$(date -u +"%Y-%m-%d %H:%M:%S")" >> $GITHUB_ENV
+        id: date
+        uses: ./.base/.github/actions/utc-timestamp
 
       - name: Create/Update Comment
-        uses: peter-evans/create-or-update-comment@v3
-        if: steps.validate.outputs.has_issues == 'true' || (steps.validate.outputs.has_issues == 'false' && steps.fc.outputs.comment-id != '')
+        uses: ./.base/.github/actions/upsert-bot-comment
         env:
           PASS_MESSAGE: |
             All issues have been resolved! 🎉
@@ -44,14 +43,16 @@ jobs:
             ${{ steps.validate.outputs.issues_table }}
         with:
           issue-number: ${{ github.event.pull_request.number }}
-          comment-id: ${{ steps.fc.outputs.comment-id }}
+          comment-author: ${{ secrets.GH_BOT_TOKEN && 'figuramcbot' || 'github-actions[bot]' }}
+          body-includes: <!-- assets-validate-result -->
           edit-mode: replace
+          update-only: ${{ steps.validate.outputs.has_issues != 'true' }}
           token: ${{ secrets.GH_BOT_TOKEN || secrets.GITHUB_TOKEN }}
           body: |
             <!-- assets-validate-result -->
             ${{ steps.validate.outputs.has_issues == 'true' && env.FAIL_MESSAGE || env.PASS_MESSAGE }}
 
-            Last run at `${{ env.TIME }} UTC` on commit ${{ github.sha }}
+            Last run at `${{ steps.date.outputs.timestamp }} UTC` on commit ${{ github.sha }}
 
       - name: Fail Workflow
         if: steps.validate.outputs.has_issues == 'true'

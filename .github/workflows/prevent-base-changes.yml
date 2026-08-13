@@ -8,6 +8,11 @@ on:
     paths:
       - v2/lang/en_us.json
 
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
 defaults:
   run:
     shell: bash

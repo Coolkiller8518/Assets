@@ -3,6 +3,11 @@ name: Validate Assets
 on:
   pull_request_target:
 
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
 defaults:
   run:
     shell: bash

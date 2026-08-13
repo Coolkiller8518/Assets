@@ -41,7 +41,10 @@ jobs:
       - name: Format the Strings
         run: |
           echo "COMMIT_SHORT=$(echo ${{ github.event.inputs.commit }} | cut -c1-7)" >> $GITHUB_ENV
-          echo "TIME=$(date -u +"%Y-%m-%d %H:%M:%S")" >> $GITHUB_ENV
+
+      - name: Format Date
+        id: date
+        uses: ./.github/actions/utc-timestamp
 
       - name: Create a Pull Request
         uses: peter-evans/create-pull-request@v5
@@ -52,7 +55,7 @@ jobs:
 
             | Last Commit | Time |
             | ----------- | ---- |
-            | [`${{ env.COMMIT_SHORT }}`](https://github.com/${{ github.event.inputs.repository }}/commit/${{ github.event.inputs.commit }}) | `${{ env.TIME }} UTC` |
+            | [`${{ env.COMMIT_SHORT }}`](https://github.com/${{ github.event.inputs.repository }}/commit/${{ github.event.inputs.commit }}) | `${{ steps.date.outputs.timestamp }} UTC` |
 
           branch: update-base-strings
           commit-message: "[auto] Update Base Strings"

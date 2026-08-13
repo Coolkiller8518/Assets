@@ -1,0 +1,60 @@
+name: Upsert Bot Comment
+description: Finds a bot comment on a pull request by its marker text, then creates or updates it.
+
+inputs:
+  issue-number:
+    description: Pull request number to comment on.
+    required: true
+  token:
+    description: Token used to read and write the comment.
+    required: true
+  body:
+    description: Comment body.
+    required: true
+  body-includes:
+    description: Marker text used to locate an existing comment.
+    required: true
+  comment-author:
+    description: Restrict the search to comments made by this author.
+    required: false
+    default: ""
+  edit-mode:
+    description: How to apply the body to an existing comment ("replace" or "append").
+    required: false
+    default: replace
+  skip-if-exists:
+    description: When "true", leave an existing comment untouched instead of updating it.
+    required: false
+    default: "false"
+  update-only:
+    description: When "true", only update an existing comment and never create one.
+    required: false
+    default: "false"
+
+outputs:
+  comment-id:
+    description: ID of the existing comment, empty when none was found.
+    value: ${{ steps.find.outputs.comment-id }}
+
+runs:
+  using: composite
+  steps:
+    - name: Find Comment
+      id: find
+      uses: peter-evans/find-comment@v2
+      with:
+        issue-number: ${{ inputs.issue-number }}
+        comment-author: ${{ inputs.comment-author }}
+        body-includes: ${{ inputs.body-includes }}
+
+    - name: Create/Update Comment
+      if: >-
+        (inputs.skip-if-exists != 'true' || steps.find.outputs.comment-id == '')
+        && (inputs.update-only != 'true' || steps.find.outputs.comment-id != '')
+      uses: peter-evans/create-or-update-comment@v3
+      with:
+        issue-number: ${{ inputs.issue-number }}
+        comment-id: ${{ steps.find.outputs.comment-id }}
+        edit-mode: ${{ inputs.edit-mode }}
+        token: ${{ inputs.token }}
+        body: ${{ inputs.body }}
